@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: https://*.tile.openstreetmap.org https://*.basemaps.cartocdn.com https://unpkg.com; connect-src 'self' https://api.github.com;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: https://*.tile.openstreetmap.org https://tile.openstreetmap.org https://unpkg.com; connect-src 'self' https://api.github.com;" />
   <title>Map Editor – GitHub Sync</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" crossorigin="" />
@@ -84,6 +84,7 @@
       font-size: 0.9rem;
     }
     .checkbox-row { display: flex; align-items: center; gap: 0.5rem; font-size: 0.8rem; color: var(--muted); }
+    .hint { font-size: 0.75rem; color: var(--muted); line-height: 1.35; }
     #toast {
       position: fixed;
       bottom: 1rem;
@@ -147,9 +148,10 @@
         <input id="gh-token" type="password" required placeholder="github_pat_..." autocomplete="off" />
       </div>
       <label class="checkbox-row">
-        <input type="checkbox" id="persist-local" />
-        <span>Token dauerhaft in localStorage speichern (Standard: nur Tab-Session)</span>
+        <input type="checkbox" id="persist-local" checked />
+        <span>Session &amp; Token längerfristig im Browser speichern (localStorage, bis zum Abmelden)</span>
       </label>
+      <p class="hint">Ohne Haken bleibt die Session nur für den aktuellen Tab aktiv (sessionStorage).</p>
       <div class="row" style="justify-content: flex-end;">
         <button type="button" id="logout-btn" class="danger">Token löschen</button>
         <button type="button" id="auth-cancel-btn">Abbrechen</button>
@@ -196,6 +198,7 @@
     import { GitHubGeoJsonClient, parseGpxToFeatures } from './assets/github-sync.js';
 
     const STORAGE_KEY = 'gh_travel_map_cfg_v1';
+    const PERSIST_TTL_MS = 90 * 24 * 60 * 60 * 1000;
     let client = null;
     let currentSha = null;
     let isDirty = false;
@@ -203,8 +206,8 @@
     let pendingNewLayer = null;
 
     const map = L.map('map').setView([51.1657, 10.4515], 6);
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-      attribution: '&copy; OpenStreetMap &copy; CARTO',
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       maxZoom: 19
     }).addTo(map);
 
@@ -445,18 +448,42 @@
     function saveConfig(cfg, persistLocal) {
       sessionStorage.removeItem(STORAGE_KEY);
       localStorage.removeItem(STORAGE_KEY);
+      const now = Date.now();
+      const envelope = persistLocal
+        ? { cfg, expiresAt: now + PERSIST_TTL_MS, updatedAt: now }
+        : { cfg, expiresAt: null, updatedAt: now };
       const targetStorage = persistLocal ? localStorage : sessionStorage;
-      targetStorage.setItem(STORAGE_KEY, JSON.stringify(cfg));
+      targetStorage.setItem(STORAGE_KEY, JSON.stringify(envelope));
     }
 
     function loadSavedConfig() {
-      const raw = sessionStorage.getItem(STORAGE_KEY) || localStorage.getItem(STORAGE_KEY);
-      if (!raw) return null;
-      try {
-        return { cfg: JSON.parse(raw), isLocal: Boolean(localStorage.getItem(STORAGE_KEY)) };
-      } catch {
-        return null;
+      const localRaw = localStorage.getItem(STORAGE_KEY);
+      if (localRaw) {
+        try {
+          const parsed = JSON.parse(localRaw);
+          if (parsed && parsed.cfg && (!parsed.expiresAt || Date.now() < parsed.expiresAt)) {
+            return { cfg: parsed.cfg, isLocal: true, expired: false };
+          }
+          localStorage.removeItem(STORAGE_KEY);
+          return { cfg: null, isLocal: true, expired: true };
+        } catch {
+          localStorage.removeItem(STORAGE_KEY);
+        }
       }
+
+      const sessionRaw = sessionStorage.getItem(STORAGE_KEY);
+      if (sessionRaw) {
+        try {
+          const parsed = JSON.parse(sessionRaw);
+          const cfg = parsed && parsed.cfg ? parsed.cfg : parsed;
+          if (cfg && cfg.token) {
+            return { cfg, isLocal: false, expired: false };
+          }
+        } catch {
+          sessionStorage.removeItem(STORAGE_KEY);
+        }
+      }
+      return null;
     }
 
     document.getElementById('auth-form').addEventListener('submit', async (e) => {
@@ -504,7 +531,7 @@
     }
 
     const saved = loadSavedConfig();
-    if (saved) {
+    if (saved && saved.cfg) {
       document.getElementById('gh-owner').value = saved.cfg.owner;
       document.getElementById('gh-repo').value = saved.cfg.repo;
       document.getElementById('gh-branch').value = saved.cfg.branch;
@@ -514,6 +541,8 @@
       client = new GitHubGeoJsonClient(saved.cfg);
       document.getElementById('auth-modal').classList.add('hidden');
       loadFromGitHub();
+    } else if (saved && saved.expired) {
+      showToast('Gespeicherte Session (90 Tage) abgelaufen – bitte neu anmelden.');
     }
   </script>
 </body>
