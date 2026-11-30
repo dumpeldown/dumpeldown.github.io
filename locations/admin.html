@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: https://*.tile.openstreetmap.org https://*.basemaps.cartocdn.com https://unpkg.com; connect-src 'self' https://api.github.com;" />
+  <title>Map Editor – GitHub Sync</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" crossorigin="" />
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --input: #0f172a;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --success: #22c55e;
+      --danger: #ef4444;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); height: 100dvh; display: flex; flex-direction: column; }
+    header {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 0.65rem 1rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      align-items: center;
+      justify-content: space-between;
+      z-index: 1001;
+    }
+    .row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+    button, a.btn {
+      background: var(--input);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 0.45rem 0.8rem;
+      border-radius: 6px;
+      font-size: 0.82rem;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.primary { background: #0284c7; border-color: #0284c7; font-weight: 600; }
+    button.danger { border-color: var(--danger); color: #fca5a5; }
+    .badge { font-size: 0.75rem; padding: 0.2rem 0.55rem; border-radius: 999px; background: #334155; }
+    .badge.dirty { background: #9a3414; color: #ffedd5; }
+    .badge.synced { background: #14532d; color: #dcfce7; }
+    #map { flex: 1; width: 100%; }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.82);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      z-index: 2000;
+    }
+    .modal-backdrop.hidden { display: none; }
+    .modal {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      width: 100%;
+      max-width: 440px;
+      padding: 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.85rem;
+    }
+    .modal h2 { font-size: 1.05rem; }
+    .field { display: flex; flex-direction: column; gap: 0.3rem; }
+    .field label { font-size: 0.8rem; color: var(--muted); }
+    .field input, .field textarea, .field select {
+      background: var(--input);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 0.5rem 0.65rem;
+      border-radius: 6px;
+      font-size: 0.9rem;
+    }
+    .checkbox-row { display: flex; align-items: center; gap: 0.5rem; font-size: 0.8rem; color: var(--muted); }
+    #toast {
+      position: fixed;
+      bottom: 1rem;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 0.65rem 1rem;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      z-index: 3000;
+      max-width: 92vw;
+      display: none;
+    }
+    #toast a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="row">
+      <strong>Map Editor</strong>
+      <span id="sync-badge" class="badge">Nicht verbunden</span>
+    </div>
+    <div class="row">
+      <input type="file" id="gpx-file-input" accept=".gpx,application/gpx+xml" multiple hidden />
+      <button type="button" id="gpx-import-btn" disabled>GPX Import</button>
+      <button type="button" id="push-btn" class="primary" disabled>Push zu GitHub</button>
+      <button type="button" id="reload-btn" disabled>Neu laden</button>
+      <button type="button" id="auth-open-btn">GitHub Login</button>
+      <a href="./index.html" class="btn">Public Map</a>
+    </div>
+  </header>
+
+  <main id="map"></main>
+  <div id="toast" role="status"></div>
+
+  <!-- Auth Modal -->
+  <div id="auth-modal" class="modal-backdrop">
+    <form id="auth-form" class="modal">
+      <h2>GitHub Repository verbinden</h2>
+      <div class="field">
+        <label for="gh-owner">GitHub Owner (User / Org)</label>
+        <input id="gh-owner" required placeholder="z. B. dumpeldown" />
+      </div>
+      <div class="field">
+        <label for="gh-repo">Repository Name</label>
+        <input id="gh-repo" required placeholder="z. B. dumpeldown.github.io" />
+      </div>
+      <div class="row">
+        <div class="field" style="flex:1">
+          <label for="gh-branch">Branch</label>
+          <input id="gh-branch" value="master" required />
+        </div>
+        <div class="field" style="flex:2">
+          <label for="gh-path">GeoJSON Pfad</label>
+          <input id="gh-path" value="locations/data/visited.geojson" required />
+        </div>
+      </div>
+      <div class="field">
+        <label for="gh-token">Fine-Grained PAT (nur Contents: Read &amp; Write)</label>
+        <input id="gh-token" type="password" required placeholder="github_pat_..." autocomplete="off" />
+      </div>
+      <label class="checkbox-row">
+        <input type="checkbox" id="persist-local" />
+        <span>Token dauerhaft in localStorage speichern (Standard: nur Tab-Session)</span>
+      </label>
+      <div class="row" style="justify-content: flex-end;">
+        <button type="button" id="logout-btn" class="danger">Token löschen</button>
+        <button type="button" id="auth-cancel-btn">Abbrechen</button>
+        <button type="submit" class="primary">Verbinden &amp; Laden</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Feature Metadata Modal -->
+  <div id="meta-modal" class="modal-backdrop hidden">
+    <form id="meta-form" class="modal">
+      <h2 id="meta-modal-title">Eintrag bearbeiten</h2>
+      <div class="field">
+        <label for="feat-name">Bezeichnung (Ort / Straße)</label>
+        <input id="feat-name" required placeholder="z. B. Kurfürstendamm" />
+      </div>
+      <div class="row">
+        <div class="field" style="flex:1">
+          <label for="feat-category">Typ</label>
+          <select id="feat-category">
+            <option value="place">Ort (Punkt)</option>
+            <option value="street">Straßenzug (Linie)</option>
+          </select>
+        </div>
+        <div class="field" style="flex:1">
+          <label for="feat-date">Besuchsdatum</label>
+          <input id="feat-date" type="date" />
+        </div>
+      </div>
+      <div class="field">
+        <label for="feat-notes">Notizen (optional)</label>
+        <textarea id="feat-notes" rows="2" placeholder="Kurze Beschreibung..."></textarea>
+      </div>
+      <div class="row" style="justify-content: flex-end;">
+        <button type="button" id="meta-cancel-btn">Abbrechen</button>
+        <button type="submit" class="primary">Übernehmen</button>
+      </div>
+    </form>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.js" crossorigin=""></script>
+  <script type="module">
+    import { GitHubGeoJsonClient, parseGpxToFeatures } from './assets/github-sync.js';
+
+    const STORAGE_KEY = 'gh_travel_map_cfg_v1';
+    let client = null;
+    let currentSha = null;
+    let isDirty = false;
+    let activeEditLayer = null;
+    let pendingNewLayer = null;
+
+    const map = L.map('map').setView([51.1657, 10.4515], 6);
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+      attribution: '&copy; OpenStreetMap &copy; CARTO',
+      maxZoom: 19
+    }).addTo(map);
+
+    const drawnItems = new L.FeatureGroup();
+    map.addLayer(drawnItems);
+
+    const drawControl = new L.Control.Draw({
+      position: 'topleft',
+      draw: {
+        polyline: {
+          shapeOptions: { color: '#f97316', weight: 5 }
+        },
+        marker: true,
+        polygon: false,
+        rectangle: false,
+        circle: false,
+        circlemarker: false
+      },
+      edit: {
+        featureGroup: drawnItems,
+        remove: true
+      }
+    });
+    map.addControl(drawControl);
+
+    function showToast(message, linkUrl = null, linkText = '') {
+      const toast = document.getElementById('toast');
+      toast.textContent = '';
+      toast.appendChild(document.createTextNode(message));
+      if (linkUrl) {
+        toast.appendChild(document.createTextNode(' '));
+        const a = document.createElement('a');
+        a.href = linkUrl;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = linkText || 'Auf GitHub ansehen';
+        toast.appendChild(a);
+      }
+      toast.style.display = 'block';
+      clearTimeout(toast._timer);
+      toast._timer = setTimeout(() => { toast.style.display = 'none'; }, 6000);
+    }
+
+    function setDirty(dirty) {
+      isDirty = dirty;
+      const badge = document.getElementById('sync-badge');
+      const pushBtn = document.getElementById('push-btn');
+      if (!client) {
+        badge.textContent = 'Nicht verbunden';
+        badge.className = 'badge';
+        pushBtn.disabled = true;
+        return;
+      }
+      if (dirty) {
+        badge.textContent = 'Ungespeicherte Änderungen';
+        badge.className = 'badge dirty';
+        pushBtn.disabled = false;
+      } else {
+        badge.textContent = `Verbunden (${client.repo})`;
+        badge.className = 'badge synced';
+        pushBtn.disabled = true;
+      }
+    }
+
+    function bindLayerInteractions(layer) {
+      layer.on('click', () => {
+        openMetaModal(layer, false);
+      });
+    }
+
+    function addFeatureCollectionToMap(featureCollection) {
+      const addedLayers = [];
+      L.geoJSON(featureCollection, {
+        style: () => ({ color: '#f97316', weight: 5 }),
+        onEachFeature: (feature, layer) => {
+          layer.feature = feature;
+          bindLayerInteractions(layer);
+          drawnItems.addLayer(layer);
+          addedLayers.push(layer);
+        }
+      });
+      return addedLayers;
+    }
+
+    function openMetaModal(layer, isNew) {
+      activeEditLayer = layer;
+      pendingNewLayer = isNew ? layer : null;
+      const props = layer.feature?.properties || {};
+      const defaultCat = layer instanceof L.Marker ? 'place' : 'street';
+
+      document.getElementById('meta-modal-title').textContent = isNew ? 'Neuen Eintrag benennen' : 'Eintrag bearbeiten';
+      document.getElementById('feat-name').value = props.name || '';
+      document.getElementById('feat-category').value = props.category || defaultCat;
+      document.getElementById('feat-date').value = props.visitedAt || new Date().toISOString().slice(0, 10);
+      document.getElementById('feat-notes').value = props.notes || '';
+      document.getElementById('meta-modal').classList.remove('hidden');
+      document.getElementById('feat-name').focus();
+    }
+
+    function closeMetaModal(discardNew = false) {
+      if (discardNew && pendingNewLayer) {
+        drawnItems.removeLayer(pendingNewLayer);
+      }
+      pendingNewLayer = null;
+      activeEditLayer = null;
+      document.getElementById('meta-modal').classList.add('hidden');
+    }
+
+    document.getElementById('meta-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!activeEditLayer) return;
+
+      const geoJsonFeature = activeEditLayer.toGeoJSON();
+      const existingProps = activeEditLayer.feature?.properties || {};
+      geoJsonFeature.properties = {
+        id: existingProps.id || `feat-${crypto.randomUUID()}`,
+        name: document.getElementById('feat-name').value.trim(),
+        category: document.getElementById('feat-category').value,
+        visitedAt: document.getElementById('feat-date').value,
+        notes: document.getElementById('feat-notes').value.trim()
+      };
+      activeEditLayer.feature = geoJsonFeature;
+
+      if (pendingNewLayer) {
+        drawnItems.addLayer(pendingNewLayer);
+        bindLayerInteractions(pendingNewLayer);
+      }
+      setDirty(true);
+      closeMetaModal(false);
+    });
+
+    document.getElementById('meta-cancel-btn').addEventListener('click', () => closeMetaModal(true));
+
+    map.on(L.Draw.Event.CREATED, (e) => {
+      openMetaModal(e.layer, true);
+    });
+
+    map.on(L.Draw.Event.EDITED, () => setDirty(true));
+    map.on(L.Draw.Event.DELETED, () => setDirty(true));
+
+    function serializeDrawnItems() {
+      const features = [];
+      drawnItems.eachLayer((layer) => {
+        const feat = layer.toGeoJSON();
+        feat.properties = layer.feature?.properties || {
+          id: `feat-${crypto.randomUUID()}`,
+          name: 'Unbenannt',
+          category: feat.geometry.type === 'Point' ? 'place' : 'street',
+          visitedAt: new Date().toISOString().slice(0, 10),
+          notes: ''
+        };
+        features.push(feat);
+      });
+      return { type: 'FeatureCollection', features };
+    }
+
+    async function loadFromGitHub() {
+      if (!client) return;
+      try {
+        await client.verifyWriteAccess();
+        const { sha, data, isNewFile } = await client.fetchGeoJson();
+        currentSha = sha;
+        drawnItems.clearLayers();
+
+        addFeatureCollectionToMap(data);
+
+        const bounds = drawnItems.getBounds();
+        if (bounds.isValid()) {
+          map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
+        }
+
+        document.getElementById('reload-btn').disabled = false;
+        document.getElementById('gpx-import-btn').disabled = false;
+        setDirty(false);
+        showToast(isNewFile ? 'Neue GeoJSON-Datei wird beim ersten Push angelegt.' : `${data.features.length} Einträge geladen.`);
+      } catch (err) {
+        showToast(`Fehler: ${err.message}`);
+      }
+    }
+
+    const gpxInput = document.getElementById('gpx-file-input');
+    document.getElementById('gpx-import-btn').addEventListener('click', () => {
+      if (!client) return;
+      gpxInput.value = '';
+      gpxInput.click();
+    });
+
+    gpxInput.addEventListener('change', async (e) => {
+      const files = Array.from(e.target.files || []);
+      if (files.length === 0) return;
+
+      let totalImported = 0;
+      const importedGroup = new L.FeatureGroup();
+
+      try {
+        for (const file of files) {
+          const xmlText = await file.text();
+          const baseName = file.name.replace(/\.gpx$/i, '');
+          const features = parseGpxToFeatures(xmlText, { fallbackName: baseName });
+          const layers = addFeatureCollectionToMap({ type: 'FeatureCollection', features });
+          layers.forEach((lyr) => importedGroup.addLayer(lyr));
+          totalImported += features.length;
+        }
+
+        const bounds = importedGroup.getBounds();
+        if (bounds.isValid()) {
+          map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
+        }
+
+        setDirty(true);
+        showToast(`${totalImported} GeoJSON-Feature(s) aus GPX importiert. Klicke auf "Push zu GitHub" zum Speichern.`);
+      } catch (err) {
+        showToast(`GPX-Import fehlgeschlagen: ${err.message}`);
+      }
+    });
+
+    document.getElementById('push-btn').addEventListener('click', async () => {
+      if (!client || !isDirty) return;
+      const pushBtn = document.getElementById('push-btn');
+      pushBtn.disabled = true;
+      pushBtn.textContent = 'Pushe...';
+
+      try {
+        const geojson = serializeDrawnItems();
+        const msg = `feat(map): update visited places (${geojson.features.length} features)`;
+        const res = await client.commitGeoJson(geojson, msg, currentSha);
+        currentSha = res.newSha;
+        setDirty(false);
+        showToast('Erfolgreich nach GitHub gepusht!', res.commitUrl, `Commit ${res.commitSha.slice(0, 7)}`);
+      } catch (err) {
+        showToast(`Push fehlgeschlagen: ${err.message}`);
+        pushBtn.disabled = false;
+      } finally {
+        pushBtn.textContent = 'Push zu GitHub';
+      }
+    });
+
+    function saveConfig(cfg, persistLocal) {
+      sessionStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(STORAGE_KEY);
+      const targetStorage = persistLocal ? localStorage : sessionStorage;
+      targetStorage.setItem(STORAGE_KEY, JSON.stringify(cfg));
+    }
+
+    function loadSavedConfig() {
+      const raw = sessionStorage.getItem(STORAGE_KEY) || localStorage.getItem(STORAGE_KEY);
+      if (!raw) return null;
+      try {
+        return { cfg: JSON.parse(raw), isLocal: Boolean(localStorage.getItem(STORAGE_KEY)) };
+      } catch {
+        return null;
+      }
+    }
+
+    document.getElementById('auth-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const cfg = {
+        owner: document.getElementById('gh-owner').value.trim(),
+        repo: document.getElementById('gh-repo').value.trim(),
+        branch: document.getElementById('gh-branch').value.trim() || 'master',
+        path: document.getElementById('gh-path').value.trim() || 'locations/data/visited.geojson',
+        token: document.getElementById('gh-token').value.trim()
+      };
+      const persistLocal = document.getElementById('persist-local').checked;
+      saveConfig(cfg, persistLocal);
+      client = new GitHubGeoJsonClient(cfg);
+      document.getElementById('auth-modal').classList.add('hidden');
+      await loadFromGitHub();
+    });
+
+    document.getElementById('logout-btn').addEventListener('click', () => {
+      sessionStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(STORAGE_KEY);
+      client = null;
+      currentSha = null;
+      drawnItems.clearLayers();
+      document.getElementById('gpx-import-btn').disabled = true;
+      document.getElementById('reload-btn').disabled = true;
+      setDirty(false);
+      document.getElementById('gh-token').value = '';
+      showToast('Token und Session gelöscht.');
+    });
+
+    document.getElementById('auth-open-btn').addEventListener('click', () => {
+      document.getElementById('auth-modal').classList.remove('hidden');
+    });
+    document.getElementById('auth-cancel-btn').addEventListener('click', () => {
+      document.getElementById('auth-modal').classList.add('hidden');
+    });
+    document.getElementById('reload-btn').addEventListener('click', loadFromGitHub);
+
+    const hostMatch = window.location.hostname.match(/^([^.]+)\.github\.io$/i);
+    if (hostMatch) {
+      document.getElementById('gh-owner').value = hostMatch[1];
+      const pathSeg = window.location.pathname.split('/').filter(Boolean)[0];
+      document.getElementById('gh-repo').value = pathSeg || `${hostMatch[1]}.github.io`;
+    }
+
+    const saved = loadSavedConfig();
+    if (saved) {
+      document.getElementById('gh-owner').value = saved.cfg.owner;
+      document.getElementById('gh-repo').value = saved.cfg.repo;
+      document.getElementById('gh-branch').value = saved.cfg.branch;
+      document.getElementById('gh-path').value = saved.cfg.path;
+      document.getElementById('gh-token').value = saved.cfg.token;
+      document.getElementById('persist-local').checked = saved.isLocal;
+      client = new GitHubGeoJsonClient(saved.cfg);
+      document.getElementById('auth-modal').classList.add('hidden');
+      loadFromGitHub();
+    }
+  </script>
+</body>
+</html>

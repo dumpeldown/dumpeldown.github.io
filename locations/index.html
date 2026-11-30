@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: https://*.tile.openstreetmap.org https://*.basemaps.cartocdn.com https://unpkg.com; connect-src 'self';" />
+  <title>Visited Places &amp; Streets Map</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --street: #f97316;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); height: 100dvh; display: flex; flex-direction: column; }
+    header {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 0.75rem 1rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      align-items: center;
+      justify-content: space-between;
+      z-index: 1000;
+    }
+    .brand { display: flex; align-items: center; gap: 0.75rem; }
+    .brand h1 { font-size: 1rem; font-weight: 600; }
+    .stats { font-size: 0.8rem; color: var(--muted); }
+    .controls { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+    button, a.btn {
+      background: #0f172a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 0.4rem 0.75rem;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    button.active { border-color: var(--accent); color: var(--accent); }
+    button:hover, a.btn:hover { border-color: var(--accent); }
+    #map { flex: 1; width: 100%; }
+    #status-banner {
+      display: none;
+      background: #7f1d1d;
+      color: #fecaca;
+      padding: 0.5rem 1rem;
+      font-size: 0.85rem;
+      text-align: center;
+    }
+    .popup-card { min-width: 180px; color: #0f172a; }
+    .popup-card h3 { font-size: 0.95rem; margin-bottom: 0.25rem; }
+    .popup-badge {
+      display: inline-block;
+      font-size: 0.7rem;
+      font-weight: 600;
+      padding: 0.1rem 0.45rem;
+      border-radius: 999px;
+      margin-bottom: 0.35rem;
+      background: #e2e8f0;
+    }
+    .popup-meta { font-size: 0.75rem; color: #475569; margin-bottom: 0.25rem; }
+    .popup-notes { font-size: 0.8rem; line-height: 1.35; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>Visited Map</h1>
+      <span class="stats" id="stats-label">Lade Kartendaten...</span>
+    </div>
+    <div class="controls">
+      <button type="button" class="filter-btn active" data-filter="all">Alle</button>
+      <button type="button" class="filter-btn" data-filter="place">Orte</button>
+      <button type="button" class="filter-btn" data-filter="street">Straßenzüge</button>
+      <button type="button" id="fit-btn">Zentrieren</button>
+      <a href="./admin.html" class="btn">Editor</a>
+    </div>
+  </header>
+  <div id="status-banner" role="alert"></div>
+  <main id="map"></main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script>
+    const map = L.map('map').setView([51.1657, 10.4515], 6);
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+      attribution: '&copy; OpenStreetMap &copy; CARTO',
+      maxZoom: 19
+    }).addTo(map);
+
+    let allFeatures = [];
+    let activeFilter = 'all';
+    const geoLayer = L.layerGroup().addTo(map);
+
+    function createSafePopup(props = {}) {
+      const container = document.createElement('div');
+      container.className = 'popup-card';
+
+      const badge = document.createElement('span');
+      badge.className = 'popup-badge';
+      badge.textContent = props.category === 'street' ? 'Straßenzug' : 'Ort';
+      container.appendChild(badge);
+
+      const title = document.createElement('h3');
+      title.textContent = props.name || 'Unbenannter Eintrag';
+      container.appendChild(title);
+
+      if (props.visitedAt) {
+        const meta = document.createElement('div');
+        meta.className = 'popup-meta';
+        meta.textContent = `Datum: ${props.visitedAt}`;
+        container.appendChild(meta);
+      }
+
+      if (props.notes) {
+        const notes = document.createElement('p');
+        notes.className = 'popup-notes';
+        notes.textContent = props.notes;
+        container.appendChild(notes);
+      }
+
+      return container;
+    }
+
+    function renderFeatures() {
+      geoLayer.clearLayers();
+      const filtered = allFeatures.filter((f) => {
+        if (activeFilter === 'all') return true;
+        const cat = f.properties?.category || (f.geometry?.type === 'Point' ? 'place' : 'street');
+        return cat === activeFilter;
+      });
+
+      const layer = L.geoJSON({ type: 'FeatureCollection', features: filtered }, {
+        pointToLayer: (feature, latlng) => L.circleMarker(latlng, {
+          radius: 8,
+          fillColor: '#0284c7',
+          color: '#ffffff',
+          weight: 2,
+          opacity: 1,
+          fillOpacity: 0.9
+        }),
+        style: () => ({
+          color: '#f97316',
+          weight: 5,
+          opacity: 0.85,
+          lineCap: 'round'
+        }),
+        onEachFeature: (feature, lyr) => {
+          lyr.bindPopup(createSafePopup(feature.properties));
+        }
+      });
+
+      layer.addTo(geoLayer);
+
+      const placesCount = allFeatures.filter((f) => f.geometry?.type === 'Point').length;
+      const streetsCount = allFeatures.filter((f) => f.geometry?.type !== 'Point').length;
+      document.getElementById('stats-label').textContent = `${placesCount} Orte · ${streetsCount} Straßenzüge`;
+
+      return layer;
+    }
+
+    function fitAll() {
+      const bounds = L.featureGroup(geoLayer.getLayers()).getBounds();
+      if (bounds.isValid()) {
+        map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
+      }
+    }
+
+    async function init() {
+      try {
+        const res = await fetch(`./data/visited.geojson?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const geojson = await res.json();
+        if (!Array.isArray(geojson.features)) throw new Error('Ungültige GeoJSON-Struktur');
+        allFeatures = geojson.features;
+        renderFeatures();
+        fitAll();
+      } catch (err) {
+        const banner = document.getElementById('status-banner');
+        banner.style.display = 'block';
+        banner.textContent = `Kartendaten konnten nicht geladen werden: ${err.message}`;
+      }
+    }
+
+    document.querySelectorAll('.filter-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.filter-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        activeFilter = btn.dataset.filter;
+        renderFeatures();
+      });
+    });
+
+    document.getElementById('fit-btn').addEventListener('click', fitAll);
+    init();
+  </script>
+</body>
+</html>
