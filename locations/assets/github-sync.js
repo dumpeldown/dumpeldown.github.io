@@ -94,7 +94,6 @@ function parseCoordinateNode(node) {
   const lon = Number.parseFloat(node.getAttribute('lon'));
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
   if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
-  // Round to 6 decimal places (~0.11m precision) to keep visited.geojson compact
   return [Math.round(lon * 1e6) / 1e6, Math.round(lat * 1e6) / 1e6];
 }
 

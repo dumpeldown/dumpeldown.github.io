@@ -126,11 +126,11 @@
       <h2>GitHub Repository verbinden</h2>
       <div class="field">
         <label for="gh-owner">GitHub Owner (User / Org)</label>
-        <input id="gh-owner" value="dumpeldown" required placeholder="z. B. dumpeldown" />
+        <input id="gh-owner" required placeholder="z. B. dumpeldown" />
       </div>
       <div class="field">
         <label for="gh-repo">Repository Name</label>
-        <input id="gh-repo" value="dumpeldown.github.io" required placeholder="z. B. dumpeldown.github.io" />
+        <input id="gh-repo" required placeholder="z. B. dumpeldown.github.io" />
       </div>
       <div class="row">
         <div class="field" style="flex:1">
@@ -385,7 +385,6 @@
       }
     }
 
-    // GPX Import -> konvertiert lokal nach GeoJSON und fügt Features in drawnItems ein
     const gpxInput = document.getElementById('gpx-file-input');
     document.getElementById('gpx-import-btn').addEventListener('click', () => {
       if (!client) return;
@@ -497,11 +496,11 @@
     });
     document.getElementById('reload-btn').addEventListener('click', loadFromGitHub);
 
-    // Auto-Infer Owner/Repo from *.github.io hostname if available
     const hostMatch = window.location.hostname.match(/^([^.]+)\.github\.io$/i);
     if (hostMatch) {
       document.getElementById('gh-owner').value = hostMatch[1];
-      document.getElementById('gh-repo').value = `${hostMatch[1]}.github.io`;
+      const pathSeg = window.location.pathname.split('/').filter(Boolean)[0];
+      document.getElementById('gh-repo').value = pathSeg || `${hostMatch[1]}.github.io`;
     }
 
     const saved = loadSavedConfig();
