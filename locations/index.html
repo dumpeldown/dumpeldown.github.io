@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="de">
 <head>
   <meta charset="UTF-8" />
@@ -13,39 +13,40 @@
       --text: #f8fafc;
       --muted: #94a3b8;
       --accent: #38bdf8;
-      --street: #f97316;
       --border: #334155;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); height: 100dvh; display: flex; flex-direction: column; }
+    html, body { height: 100%; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, sans-serif; }
+    body { display: flex; flex-direction: column; }
     header {
       background: var(--panel);
       border-bottom: 1px solid var(--border);
-      padding: 0.75rem 1rem;
+      padding: 0.65rem 1rem;
       display: flex;
       flex-wrap: wrap;
-      gap: 0.75rem;
       align-items: center;
       justify-content: space-between;
+      gap: 0.5rem;
       z-index: 1000;
     }
     .brand { display: flex; align-items: center; gap: 0.75rem; }
     .brand h1 { font-size: 1rem; font-weight: 600; }
     .stats { font-size: 0.8rem; color: var(--muted); }
-    .controls { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+    .controls { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
     button, a.btn {
-      background: #0f172a;
+      background: #334155;
       color: var(--text);
-      border: 1px solid var(--border);
-      padding: 0.4rem 0.75rem;
+      border: 1px solid #475569;
       border-radius: 6px;
-      font-size: 0.8rem;
+      padding: 0.38rem 0.7rem;
+      font-size: 0.82rem;
       cursor: pointer;
       text-decoration: none;
     }
-    button.active { border-color: var(--accent); color: var(--accent); }
-    button:hover, a.btn:hover { border-color: var(--accent); }
-    #map { flex: 1; width: 100%; }
+    button:hover, a.btn:hover { background: #475569; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.active { background: #0284c7; border-color: #0284c7; font-weight: 600; }
+    #map { flex: 1; width: 100%; min-height: 60dvh; }
     #status-banner {
       display: none;
       background: #7f1d1d;
@@ -250,7 +251,7 @@
   <header>
     <div class="brand">
       <h1>Visited Map</h1>
-      <span class="stats" id="stats-label">Lade Kartendaten...</span>
+      <span id="stats-label" class="stats">Lade Daten...</span>
     </div>
     <div class="controls">
       <button type="button" class="filter-btn active" data-filter="all">Alle</button>
@@ -293,9 +294,10 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script>
     const map = L.map('map').setView([51.1657, 10.4515], 6);
+
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-      maxZoom: 19
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors'
     }).addTo(map);
 
     let allFeatures = [];
@@ -436,12 +438,12 @@
       if (props.visitedAt) {
         const meta = document.createElement('div');
         meta.className = 'popup-meta';
-        meta.textContent = `Datum: ${props.visitedAt}`;
+        meta.textContent = `Besucht: ${props.visitedAt}`;
         container.appendChild(meta);
       }
 
       if (props.notes) {
-        const notes = document.createElement('p');
+        const notes = document.createElement('div');
         notes.className = 'popup-notes';
         notes.textContent = props.notes;
         container.appendChild(notes);
@@ -511,15 +513,14 @@
         style: () => ({
           color: '#f97316',
           weight: 5,
-          opacity: 0.85,
-          lineCap: 'round'
+          opacity: 0.9
         }),
-        onEachFeature: (feature, lyr) => {
-          lyr.bindPopup(createSafePopup(feature.properties));
+        onEachFeature: (feature, l) => {
+          l.bindPopup(() => createSafePopup(feature.properties || {}));
         }
       });
 
-      layer.addTo(geoLayer);
+      geoLayer.addLayer(layer);
 
       const placesCount = allFeatures.filter((f) => f.geometry?.type === 'Point').length;
       const streetsCount = allFeatures.filter((f) => f.geometry?.type !== 'Point').length;
@@ -529,26 +530,16 @@
       return layer;
     }
 
-    function fitAll() {
-      const bounds = L.featureGroup(geoLayer.getLayers()).getBounds();
+    function fitToData() {
+      const bounds = L.latLngBounds();
+      geoLayer.eachLayer((group) => {
+        if (typeof group.getBounds === 'function') {
+          const b = group.getBounds();
+          if (b.isValid()) bounds.extend(b);
+        }
+      });
       if (bounds.isValid()) {
-        map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
-      }
-    }
-
-    async function init() {
-      try {
-        const res = await fetch(`./data/visited.geojson?t=${Date.now()}`, { cache: 'no-store' });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const geojson = await res.json();
-        if (!Array.isArray(geojson.features)) throw new Error('Ungültige GeoJSON-Struktur');
-        allFeatures = geojson.features;
-        renderFeatures();
-        fitAll();
-      } catch (err) {
-        const banner = document.getElementById('status-banner');
-        banner.style.display = 'block';
-        banner.textContent = `Kartendaten konnten nicht geladen werden: ${err.message}`;
+        map.fitBounds(bounds.pad(0.15));
       }
     }
 
@@ -561,8 +552,26 @@
       });
     });
 
-    document.getElementById('fit-btn').addEventListener('click', fitAll);
-    init();
+    document.getElementById('fit-btn').addEventListener('click', fitToData);
+
+    (async function init() {
+      const banner = document.getElementById('status-banner');
+      try {
+        const res = await fetch('./data/visited.geojson', { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (!data || data.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
+          throw new Error('Ungültiges GeoJSON-Format.');
+        }
+        allFeatures = data.features;
+        renderFeatures();
+        fitToData();
+      } catch (err) {
+        banner.style.display = 'block';
+        banner.textContent = `Daten konnten nicht geladen werden (${err.message}).`;
+        document.getElementById('stats-label').textContent = '0 Orte · 0 Straßenzüge · 0 Fotos';
+      }
+    })();
   </script>
 </body>
 </html>

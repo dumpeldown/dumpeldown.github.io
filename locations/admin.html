@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="de">
 <head>
   <meta charset="UTF-8" />
@@ -15,34 +15,38 @@
       --text: #f8fafc;
       --muted: #94a3b8;
       --accent: #38bdf8;
-      --success: #22c55e;
       --danger: #ef4444;
       --border: #334155;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); height: 100dvh; display: flex; flex-direction: column; }
+    html, body { height: 100%; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, sans-serif; }
+    body { display: flex; flex-direction: column; }
     header {
       background: var(--panel);
       border-bottom: 1px solid var(--border);
-      padding: 0.65rem 1rem;
+      padding: 0.6rem 0.9rem;
       display: flex;
       flex-wrap: wrap;
-      gap: 0.5rem;
       align-items: center;
       justify-content: space-between;
-      z-index: 1001;
+      gap: 0.5rem;
+      z-index: 1000;
     }
-    .row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
-    button, a.btn {
-      background: var(--input);
+    .row { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+    button, .btn {
+      background: #334155;
       color: var(--text);
-      border: 1px solid var(--border);
-      padding: 0.45rem 0.8rem;
+      border: 1px solid #475569;
       border-radius: 6px;
-      font-size: 0.82rem;
+      padding: 0.42rem 0.75rem;
+      font-size: 0.85rem;
       cursor: pointer;
       text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
     }
+    button:hover:not(:disabled), .btn:hover { background: #475569; }
     button:disabled { opacity: 0.45; cursor: not-allowed; }
     button.primary { background: #0284c7; border-color: #0284c7; font-weight: 600; }
     button.danger { border-color: var(--danger); color: #fca5a5; }
@@ -50,11 +54,11 @@
     .badge { font-size: 0.75rem; padding: 0.2rem 0.55rem; border-radius: 999px; background: #334155; }
     .badge.dirty { background: #9a3414; color: #ffedd5; }
     .badge.synced { background: #14532d; color: #dcfce7; }
-    #map { flex: 1; width: 100%; }
+    #map { flex: 1; width: 100%; min-height: 60dvh; touch-action: none; }
     .modal-backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(2, 6, 23, 0.82);
+      background: rgba(2, 6, 23, 0.78);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -75,11 +79,11 @@
       flex-direction: column;
       gap: 0.85rem;
     }
-    .modal.wide { max-width: 680px; }
+    .modal.wide { max-width: 720px; }
     .modal h2 { font-size: 1.05rem; }
     .field { display: flex; flex-direction: column; gap: 0.3rem; }
     .field label { font-size: 0.8rem; color: var(--muted); }
-    .field input, .field textarea, .field select {
+    input, select, textarea {
       background: var(--input);
       border: 1px solid var(--border);
       color: var(--text);
@@ -111,9 +115,9 @@
     .photo-item-url { font-size: 0.72rem; color: var(--accent); word-break: break-all; }
     .picker-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-      gap: 0.5rem;
-      max-height: 45dvh;
+      grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+      gap: 0.55rem;
+      max-height: 48dvh;
       overflow-y: auto;
       padding-right: 0.2rem;
     }
@@ -121,44 +125,93 @@
       background: var(--input);
       border: 2px solid var(--border);
       border-radius: 8px;
-      padding: 0.35rem;
+      padding: 0.4rem;
       display: flex;
       flex-direction: column;
-      gap: 0.3rem;
+      gap: 0.35rem;
       cursor: pointer;
       text-align: left;
+      min-width: 0;
     }
     .picker-card.selected {
       border-color: var(--accent);
-      background: rgba(56, 189, 248, 0.12);
+      background: rgba(56, 189, 248, 0.14);
     }
-    .picker-card img {
+    .picker-thumb-box {
+      position: relative;
       width: 100%;
-      height: 76px;
-      object-fit: cover;
+      aspect-ratio: 4 / 3;
       border-radius: 5px;
+      overflow: hidden;
+      background: #020617;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
-    .picker-card span {
-      font-size: 0.72rem;
+    .picker-thumb-box img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transition: opacity 0.15s ease;
+    }
+    .picker-thumb-box.is-loading img {
+      opacity: 0.25;
+    }
+    .picker-thumb-box.is-error img {
+      display: none;
+    }
+    .picker-thumb-fallback {
+      position: absolute;
+      inset: 0;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.2rem;
+      padding: 0.35rem;
+      text-align: center;
+      font-size: 0.68rem;
+      color: var(--muted);
+      background: rgba(15, 23, 42, 0.88);
+    }
+    .picker-thumb-box.is-loading .picker-thumb-fallback,
+    .picker-thumb-box.is-error .picker-thumb-fallback {
+      display: flex;
+    }
+    .picker-card-name {
+      font-size: 0.74rem;
+      font-weight: 600;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+    }
+    .picker-card-sub {
+      font-size: 0.67rem;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .picker-card-sub.has-match {
+      color: var(--accent);
     }
     #toast {
       position: fixed;
       bottom: 1rem;
       left: 50%;
       transform: translateX(-50%);
-      background: var(--panel);
-      border: 1px solid var(--border);
-      padding: 0.65rem 1rem;
+      background: #0f172a;
+      color: var(--text);
+      border: 1px solid var(--accent);
+      padding: 0.6rem 1rem;
       border-radius: 8px;
       font-size: 0.85rem;
       z-index: 3000;
-      max-width: 92vw;
       display: none;
+      max-width: min(92vw, 540px);
+      text-align: center;
     }
-    #toast a { color: var(--accent); }
   </style>
 </head>
 <body>
@@ -206,7 +259,7 @@
         </div>
       </div>
       <div class="field">
-        <label for="gh-token">Fine-Grained PAT (nur Contents: Read &amp; Write)</label>
+        <label for="gh-token">Fine-Grained PAT (Contents: Read &amp; Write)</label>
         <input id="gh-token" type="password" required placeholder="github_pat_..." autocomplete="off" />
       </div>
       <label class="checkbox-row">
@@ -215,9 +268,9 @@
       </label>
       <p class="hint">Ohne Haken bleibt die Session nur für den aktuellen Tab aktiv (sessionStorage).</p>
       <div class="row" style="justify-content: flex-end;">
-        <button type="button" id="logout-btn" class="danger">Token löschen</button>
+        <button type="button" id="auth-clear-btn" class="danger">Token löschen</button>
         <button type="button" id="auth-cancel-btn">Abbrechen</button>
-        <button type="submit" class="primary">Verbinden &amp; Laden</button>
+        <button type="submit" class="primary">Verbinden</button>
       </div>
     </form>
   </div>
@@ -276,14 +329,14 @@
       </div>
       <div class="row">
         <div class="field" style="flex:1">
-          <label for="feat-category">Typ</label>
+          <label for="feat-category">Kategorie</label>
           <select id="feat-category">
-            <option value="place">Ort (Punkt)</option>
+            <option value="place">Ort (Marker)</option>
             <option value="street">Straßenzug (Linie)</option>
           </select>
         </div>
         <div class="field" style="flex:1">
-          <label for="feat-date">Besuchsdatum</label>
+          <label for="feat-date">Besucht am</label>
           <input id="feat-date" type="date" />
         </div>
       </div>
@@ -311,7 +364,7 @@
   <div id="picker-modal" class="modal-backdrop hidden">
     <div class="modal wide">
       <h2>Fotos aus jessemail auswählen &amp; Travelblog-Link zuordnen</h2>
-      <input id="picker-search" placeholder="Dateiname filtern (z. B. 78529)..." />
+      <input id="picker-search" placeholder="Dateiname filtern (z. B. 78529, WhatsApp, PXL)..." />
       <div id="picker-grid" class="picker-grid"></div>
       <div class="field">
         <label for="picker-blog-select">Zugehöriger Travelblog-Eintrag (automatisch per h1 oberhalb des Bildes ermittelt)</label>
@@ -353,11 +406,12 @@
     let pendingPhotoMarkerCoords = null;
     let pickerTargetMode = 'edit'; // 'edit' | 'new-marker'
     let selectedPickerImages = [];
+    const blogLookupCache = new Map();
 
     const map = L.map('map').setView([51.1657, 10.4515], 6);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-      maxZoom: 19
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors'
     }).addTo(map);
 
     const drawnItems = new L.FeatureGroup();
@@ -366,14 +420,12 @@
     const drawControl = new L.Control.Draw({
       position: 'topleft',
       draw: {
-        polyline: {
-          shapeOptions: { color: '#f97316', weight: 5 }
-        },
-        marker: true,
         polygon: false,
-        rectangle: false,
         circle: false,
-        circlemarker: false
+        rectangle: false,
+        circlemarker: false,
+        marker: { repeatMode: false },
+        polyline: { metric: true, shapeOptions: { color: '#f97316', weight: 5 } }
       },
       edit: {
         featureGroup: drawnItems,
@@ -382,19 +434,9 @@
     });
     map.addControl(drawControl);
 
-    function showToast(message, linkUrl = null, linkText = '') {
+    function showToast(msg) {
       const toast = document.getElementById('toast');
-      toast.textContent = '';
-      toast.appendChild(document.createTextNode(message));
-      if (linkUrl) {
-        toast.appendChild(document.createTextNode(' '));
-        const a = document.createElement('a');
-        a.href = linkUrl;
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-        a.textContent = linkText || 'Auf GitHub ansehen';
-        toast.appendChild(a);
-      }
+      toast.textContent = msg;
       toast.style.display = 'block';
       clearTimeout(toast._timer);
       toast._timer = setTimeout(() => { toast.style.display = 'none'; }, 6000);
@@ -429,9 +471,9 @@
         badge.className = 'badge dirty';
         pushBtn.disabled = false;
       } else {
-        badge.textContent = `Verbunden (${client.repo})`;
+        badge.textContent = `Verbunden (${client.owner}/${client.repo})`;
         badge.className = 'badge synced';
-        pushBtn.disabled = true;
+        pushBtn.disabled = false;
       }
     }
 
@@ -443,12 +485,24 @@
       });
     }
 
-    function addFeatureCollectionToMap(featureCollection) {
+    function addGeoJsonFeatureToMap(feature) {
       const addedLayers = [];
-      L.geoJSON(featureCollection, {
-        style: () => ({ color: '#f97316', weight: 5 }),
-        onEachFeature: (feature, layer) => {
-          layer.feature = feature;
+      L.geoJSON(feature, {
+        pointToLayer: (feat, latlng) => L.circleMarker(latlng, {
+          radius: 8,
+          fillColor: '#0284c7',
+          color: '#ffffff',
+          weight: 2,
+          opacity: 1,
+          fillOpacity: 0.9
+        }),
+        style: () => ({
+          color: '#f97316',
+          weight: 5,
+          opacity: 0.9
+        }),
+        onEachFeature: (feat, layer) => {
+          layer.feature = feat;
           bindLayerInteractions(layer);
           drawnItems.addLayer(layer);
           addedLayers.push(layer);
@@ -478,6 +532,13 @@
         const img = document.createElement('img');
         img.src = photo.url;
         img.alt = photo.name || 'Foto';
+        img.loading = 'lazy';
+        img.addEventListener('error', () => {
+          if (photo.rawUrl && img.dataset.fallbackTried !== '1') {
+            img.dataset.fallbackTried = '1';
+            img.src = photo.rawUrl;
+          }
+        });
         item.appendChild(img);
 
         const meta = document.createElement('div');
@@ -531,7 +592,7 @@
       document.getElementById('feat-name').focus();
     }
 
-    function closeMetaModal(discardNew = false) {
+    function closeMetaModal(discardNew = true) {
       if (discardNew && pendingNewLayer) {
         drawnItems.removeLayer(pendingNewLayer);
       }
@@ -541,6 +602,8 @@
       draftPhotos = [];
       document.getElementById('meta-modal').classList.add('hidden');
     }
+
+    document.getElementById('meta-cancel-btn').addEventListener('click', () => closeMetaModal(true));
 
     document.getElementById('meta-form').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -564,17 +627,20 @@
       activeEditLayer.feature = geoJsonFeature;
 
       if (pendingNewLayer) {
-        drawnItems.addLayer(pendingNewLayer);
-        bindLayerInteractions(pendingNewLayer);
+        addGeoJsonFeatureToMap(geoJsonFeature);
+      } else {
+        drawnItems.removeLayer(activeEditLayer);
+        addGeoJsonFeatureToMap(geoJsonFeature);
       }
+
       setDirty(true);
       closeMetaModal(false);
     });
 
-    document.getElementById('meta-cancel-btn').addEventListener('click', () => closeMetaModal(true));
-
-    map.on(L.Draw.Event.CREATED, (e) => {
-      openMetaModal(e.layer, true);
+    map.on(L.Draw.Event.CREATED, (event) => {
+      const layer = event.layer;
+      drawnItems.addLayer(layer);
+      openMetaModal(layer, true);
     });
 
     map.on(L.Draw.Event.EDITED, () => setDirty(true));
@@ -605,6 +671,17 @@
     });
 
     // Photo picker & automatic h1 travel blog lookup
+    async function getCachedBlogMatches(image) {
+      if (!mediaClient) return [];
+      const cacheKey = `${mediaClient.owner}/${mediaClient.repo}@${mediaClient.branch}:${image.name}`;
+      if (blogLookupCache.has(cacheKey)) {
+        return blogLookupCache.get(cacheKey);
+      }
+      const promise = mediaClient.findTravelBlogLinksForImage(image.name).catch(() => []);
+      blogLookupCache.set(cacheKey, promise);
+      return promise;
+    }
+
     async function resolveBlogMatchesForImage(image) {
       const selectEl = document.getElementById('picker-blog-select');
       const customEl = document.getElementById('picker-blog-custom');
@@ -618,7 +695,7 @@
       if (!mediaClient) return;
 
       try {
-        const matches = await mediaClient.findTravelBlogLinksForImage(image.name);
+        const matches = await getCachedBlogMatches(image);
         matches.forEach((m) => {
           const opt = document.createElement('option');
           opt.value = m.url;
@@ -651,15 +728,59 @@
         const isSelected = selectedPickerImages.some((s) => s.name === img.name);
         card.className = `picker-card${isSelected ? ' selected' : ''}`;
 
+        const thumbBox = document.createElement('div');
+        thumbBox.className = 'picker-thumb-box is-loading';
+
         const thumb = document.createElement('img');
-        thumb.src = img.publicUrl;
         thumb.alt = img.name;
         thumb.loading = 'lazy';
-        card.appendChild(thumb);
+        thumb.decoding = 'async';
 
-        const label = document.createElement('span');
+        const fallback = document.createElement('div');
+        fallback.className = 'picker-thumb-fallback';
+        fallback.textContent = 'Vorschau lädt...';
+
+        thumb.addEventListener('load', () => {
+          thumbBox.classList.remove('is-loading', 'is-error');
+        });
+        thumb.addEventListener('error', () => {
+          if (img.rawUrl && thumb.dataset.fallbackTried !== '1') {
+            thumb.dataset.fallbackTried = '1';
+            thumb.src = img.rawUrl;
+            return;
+          }
+          thumbBox.classList.remove('is-loading');
+          thumbBox.classList.add('is-error');
+          fallback.textContent = 'Keine Vorschau';
+        });
+
+        thumb.src = img.publicUrl;
+        if (thumb.complete && thumb.naturalWidth > 0) {
+          thumbBox.classList.remove('is-loading', 'is-error');
+        }
+
+        thumbBox.appendChild(thumb);
+        thumbBox.appendChild(fallback);
+        card.appendChild(thumbBox);
+
+        const label = document.createElement('div');
+        label.className = 'picker-card-name';
         label.textContent = img.name;
         card.appendChild(label);
+
+        const subLabel = document.createElement('div');
+        subLabel.className = 'picker-card-sub';
+        subLabel.textContent = 'Blog-Link prüfen...';
+        card.appendChild(subLabel);
+
+        getCachedBlogMatches(img).then((matches) => {
+          if (matches.length > 0) {
+            subLabel.textContent = matches[0].h1Text || matches[0].postTitle;
+            subLabel.classList.add('has-match');
+          } else {
+            subLabel.textContent = 'jessemail.de/travel';
+          }
+        });
 
         card.addEventListener('click', async () => {
           const existingIdx = selectedPickerImages.findIndex((s) => s.name === img.name);
@@ -778,16 +899,24 @@
     async function loadFromGitHub() {
       if (!client) return;
       try {
-        await client.verifyWriteAccess();
-        const { sha, data, isNewFile } = await client.fetchGeoJson();
+        const { sha, data, isNewFile } = await client.fetchGeoJsonFile();
         currentSha = sha;
         drawnItems.clearLayers();
 
-        addFeatureCollectionToMap(data);
+        const bounds = L.latLngBounds();
+        data.features.forEach((feat) => {
+          const added = addGeoJsonFeatureToMap(feat);
+          added.forEach((l) => {
+            if (typeof l.getBounds === 'function') {
+              bounds.extend(l.getBounds());
+            } else if (typeof l.getLatLng === 'function') {
+              bounds.extend(l.getLatLng());
+            }
+          });
+        });
 
-        const bounds = drawnItems.getBounds();
         if (bounds.isValid()) {
-          map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
+          map.fitBounds(bounds.pad(0.15));
         }
 
         document.getElementById('reload-btn').disabled = false;
@@ -802,6 +931,7 @@
 
     async function loadMediaFromGitHub() {
       if (!mediaClient) return;
+      blogLookupCache.clear();
       try {
         availableImages = await mediaClient.listImages();
         updateMediaBadge();
@@ -821,54 +951,65 @@
     });
 
     gpxInput.addEventListener('change', async (e) => {
-      const files = Array.from(e.target.files || []);
+      const files = [...(e.target.files || [])];
       if (files.length === 0) return;
 
-      let totalImported = 0;
-      const importedGroup = new L.FeatureGroup();
+      const importedFeatures = [];
+      const errors = [];
 
-      try {
-        for (const file of files) {
+      for (const file of files) {
+        try {
           const xmlText = await file.text();
-          const baseName = file.name.replace(/\.gpx$/i, '');
-          const features = parseGpxToFeatures(xmlText, { fallbackName: baseName });
-          const layers = addFeatureCollectionToMap({ type: 'FeatureCollection', features });
-          layers.forEach((lyr) => importedGroup.addLayer(lyr));
-          totalImported += features.length;
+          const fallbackName = file.name.replace(/\.gpx$/i, '') || 'GPX-Track';
+          const parsed = parseGpxToFeatures(xmlText, { fallbackName });
+          importedFeatures.push(...parsed);
+        } catch (err) {
+          errors.push(`${file.name}: ${err.message}`);
         }
+      }
 
-        const bounds = importedGroup.getBounds();
-        if (bounds.isValid()) {
-          map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
+      if (importedFeatures.length > 0) {
+        const importBounds = L.latLngBounds();
+        importedFeatures.forEach((feat) => {
+          const added = addGeoJsonFeatureToMap(feat);
+          added.forEach((l) => {
+            if (typeof l.getBounds === 'function') {
+              importBounds.extend(l.getBounds());
+            } else if (typeof l.getLatLng === 'function') {
+              importBounds.extend(l.getLatLng());
+            }
+          });
+        });
+
+        if (importBounds.isValid()) {
+          map.fitBounds(importBounds.pad(0.15));
         }
-
         setDirty(true);
-        showToast(`${totalImported} GeoJSON-Feature(s) aus GPX importiert. Klicke auf "Push zu GitHub" zum Speichern.`);
-      } catch (err) {
-        showToast(`GPX-Import fehlgeschlagen: ${err.message}`);
+      }
+
+      if (errors.length > 0 && importedFeatures.length === 0) {
+        showToast(`GPX-Import fehlgeschlagen: ${errors.join(' | ')}`);
+      } else if (errors.length > 0) {
+        showToast(`${importedFeatures.length} GPX-Einträge importiert (${errors.length} Datei(en) übersprungen).`);
+      } else {
+        showToast(`${importedFeatures.length} GPX-Einträge als GeoJSON übernommen (noch nicht gepusht).`);
       }
     });
 
     document.getElementById('push-btn').addEventListener('click', async () => {
-      if (!client || !isDirty) return;
-      const pushBtn = document.getElementById('push-btn');
-      pushBtn.disabled = true;
-      pushBtn.textContent = 'Pushe...';
-
+      if (!client) return;
       try {
-        const geojson = serializeDrawnItems();
-        const msg = `feat(map): update visited places (${geojson.features.length} features)`;
-        const res = await client.commitGeoJson(geojson, msg, currentSha);
-        currentSha = res.newSha;
+        const fc = serializeDrawnItems();
+        const res = await client.saveGeoJsonFile(fc, currentSha);
+        currentSha = res.sha;
         setDirty(false);
-        showToast('Erfolgreich nach GitHub gepusht!', res.commitUrl, `Commit ${res.commitSha.slice(0, 7)}`);
+        showToast(`Erfolgreich gepusht (${fc.features.length} Einträge).`);
       } catch (err) {
         showToast(`Push fehlgeschlagen: ${err.message}`);
-        pushBtn.disabled = false;
-      } finally {
-        pushBtn.textContent = 'Push zu GitHub';
       }
     });
+
+    document.getElementById('reload-btn').addEventListener('click', loadFromGitHub);
 
     function saveConfigToKey(key, cfg, persistLocal) {
       sessionStorage.removeItem(key);
@@ -929,7 +1070,7 @@
       await loadFromGitHub();
     });
 
-    document.getElementById('logout-btn').addEventListener('click', () => {
+    document.getElementById('auth-clear-btn').addEventListener('click', () => {
       sessionStorage.removeItem(STORAGE_KEY);
       localStorage.removeItem(STORAGE_KEY);
       client = null;
@@ -965,6 +1106,7 @@
       localStorage.removeItem(MEDIA_STORAGE_KEY);
       mediaClient = null;
       availableImages = [];
+      blogLookupCache.clear();
       document.getElementById('media-token').value = '';
       updateMediaBadge();
       showToast('Foto-Repo-Konfiguration gelöscht.');
@@ -983,7 +1125,6 @@
     document.getElementById('auth-cancel-btn').addEventListener('click', () => {
       document.getElementById('auth-modal').classList.add('hidden');
     });
-    document.getElementById('reload-btn').addEventListener('click', loadFromGitHub);
 
     const hostMatch = window.location.hostname.match(/^([^.]+)\.github\.io$/i);
     if (hostMatch) {
@@ -1009,15 +1150,15 @@
     if (saved && saved.cfg) {
       document.getElementById('gh-owner').value = saved.cfg.owner;
       document.getElementById('gh-repo').value = saved.cfg.repo;
-      document.getElementById('gh-branch').value = saved.cfg.branch;
-      document.getElementById('gh-path').value = saved.cfg.path;
+      document.getElementById('gh-branch').value = saved.cfg.branch || 'master';
+      document.getElementById('gh-path').value = saved.cfg.path || 'locations/data/visited.geojson';
       document.getElementById('gh-token').value = saved.cfg.token;
       document.getElementById('persist-local').checked = saved.isLocal;
       client = new GitHubGeoJsonClient(saved.cfg);
       document.getElementById('auth-modal').classList.add('hidden');
       loadFromGitHub();
     } else if (saved && saved.expired) {
-      showToast('Gespeicherte Session (90 Tage) abgelaufen – bitte neu anmelden.');
+      showToast('Gespeicherte Session ist nach 90 Tagen abgelaufen. Bitte neu anmelden.');
     }
   </script>
 </body>
