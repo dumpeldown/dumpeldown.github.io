@@ -1,5 +1,6 @@
 /**
- * Production-ready GitHub Contents API Client & GPX-to-GeoJSON Converter.
+ * Production-ready GitHub Contents API Client, Media Repo Client,
+ * Travel Blog h1 Resolver, and GPX-to-GeoJSON Converter.
  * Handles UTF-8 Base64 encoding, RBAC verification, optimistic concurrency (SHA),
  * and client-side GPX 1.0/1.1 parsing with Ramer-Douglas-Peucker simplification.
  */
@@ -214,6 +215,30 @@ export function parseGpxToFeatures(gpxXmlText, { tolerance = 0.00005, fallbackNa
   return features;
 }
 
+export function slugifyHeading(text = '') {
+  return text
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function escapeRegExp(str = '') {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function extractFrontmatterTitle(markdown = '') {
+  const fmMatch = markdown.match(/^---\s*\n([\s\S]*?)\n---/);
+  if (!fmMatch) return '';
+  const titleMatch = fmMatch[1].match(/^title:\s*["']?(.+?)["']?\s*$/m);
+  return titleMatch ? titleMatch[1].trim() : '';
+}
+
+function stripFrontmatter(markdown = '') {
+  return markdown.replace(/^---\s*\n[\s\S]*?\n---\s*\n?/, '');
+}
+
 export class GitHubGeoJsonClient {
   constructor({ owner, repo, branch = 'master', path = 'locations/data/visited.geojson', token = '' }) {
     this.owner = owner.trim();
@@ -346,5 +371,180 @@ export class GitHubGeoJsonClient {
       commitSha: result.commit.sha,
       commitUrl: result.commit.html_url
     };
+  }
+}
+
+export class GitHubMediaClient {
+  constructor({
+    owner = 'dumpeldown',
+    repo = 'jessemail',
+    branch = 'main',
+    folderPath = 'src/assets/img/uploads',
+    publicBaseUrl = 'https://jessemail.de/assets/img/uploads',
+    travelFolder = 'src/travel',
+    blogBaseUrl = 'https://jessemail.de/travel',
+    token = ''
+  }) {
+    this.owner = owner.trim();
+    this.repo = repo.trim();
+    this.branch = branch.trim();
+    this.folderPath = folderPath.replace(/^\/+|\/+$/g, '').trim();
+    this.publicBaseUrl = publicBaseUrl.replace(/\/+$/g, '').trim();
+    this.travelFolder = travelFolder.replace(/^\/+|\/+$/g, '').trim();
+    this.blogBaseUrl = blogBaseUrl.replace(/\/+$/g, '').trim();
+    this.token = token.trim();
+    this.baseUrl = 'https://api.github.com';
+    this._travelPostsCache = null;
+  }
+
+  _headers() {
+    const headers = {
+      'Accept': 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28'
+    };
+    if (this.token) {
+      headers['Authorization'] = `Bearer ${this.token}`;
+    }
+    return headers;
+  }
+
+  buildPublicUrl(fileName, downloadUrl = '') {
+    if (this.publicBaseUrl) {
+      return `${this.publicBaseUrl}/${fileName.split('/').map(encodeURIComponent).join('/')}`;
+    }
+    return downloadUrl || `https://raw.githubusercontent.com/${encodeURIComponent(this.owner)}/${encodeURIComponent(this.repo)}/${encodeURIComponent(this.branch)}/${this.folderPath}/${encodeURIComponent(fileName)}`;
+  }
+
+  async listImages() {
+    if (!this.owner || !this.repo || !this.folderPath) {
+      throw new GitHubSyncError('Owner, Repository oder Ordnerpfad für Medien fehlt.', 422, 'INVALID_MEDIA_CONFIG');
+    }
+
+    const encodedPath = this.folderPath.split('/').map(encodeURIComponent).join('/');
+    const url = `${this.baseUrl}/repos/${encodeURIComponent(this.owner)}/${encodeURIComponent(this.repo)}/contents/${encodedPath}?ref=${encodeURIComponent(this.branch)}`;
+    const response = await fetch(url, { headers: this._headers(), cache: 'no-store' });
+
+    if (!response.ok) {
+      throw new GitHubSyncError(`Foto-Verzeichnis konnte nicht geladen werden (HTTP ${response.status}).`, response.status, 'MEDIA_FETCH_ERROR');
+    }
+
+    const items = await response.json();
+    if (!Array.isArray(items)) {
+      throw new GitHubSyncError('Angegebener Medienpfad ist kein Verzeichnis.', 422, 'NOT_A_DIRECTORY');
+    }
+
+    const imageExt = /\.(jpe?g|png|webp|gif|avif)$/i;
+    return items
+      .filter((item) => item.type === 'file' && imageExt.test(item.name))
+      .map((item) => {
+        const parsed = item.name.match(/^(.*?)(\.[^.]+)$/);
+        const baseId = parsed ? parsed[1] : item.name;
+        return {
+          name: item.name,
+          baseId,
+          path: item.path,
+          sha: item.sha,
+          size: item.size,
+          publicUrl: this.buildPublicUrl(item.name, item.download_url),
+          rawUrl: item.download_url
+        };
+      })
+      .sort((a, b) => b.name.localeCompare(a.name));
+  }
+
+  async getTravelPosts(forceRefresh = false) {
+    if (this._travelPostsCache && !forceRefresh) {
+      return this._travelPostsCache;
+    }
+
+    const encodedFolder = this.travelFolder.split('/').map(encodeURIComponent).join('/');
+    const listUrl = `${this.baseUrl}/repos/${encodeURIComponent(this.owner)}/${encodeURIComponent(this.repo)}/contents/${encodedFolder}?ref=${encodeURIComponent(this.branch)}`;
+    const res = await fetch(listUrl, { headers: this._headers(), cache: 'no-store' });
+    if (!res.ok) {
+      throw new GitHubSyncError(`Travel-Beiträge konnten nicht geladen werden (HTTP ${res.status}).`, res.status, 'TRAVEL_FETCH_ERROR');
+    }
+
+    const entries = await res.json();
+    if (!Array.isArray(entries)) {
+      this._travelPostsCache = [];
+      return [];
+    }
+
+    const mdFiles = entries.filter((item) => item.type === 'file' && /\.md$/i.test(item.name) && item.name.toLowerCase() !== 'index.md');
+    const posts = [];
+
+    for (const file of mdFiles) {
+      try {
+        const fileRes = await fetch(file.url, { headers: this._headers(), cache: 'no-store' });
+        if (!fileRes.ok) continue;
+        const fileData = await fileRes.json();
+        if (!fileData.content) continue;
+        const rawMarkdown = decodeBase64ToUtf8(fileData.content);
+        const slug = file.name.replace(/\.md$/i, '');
+        const postTitle = extractFrontmatterTitle(rawMarkdown) || slug;
+        const postUrl = `${this.blogBaseUrl}/${encodeURIComponent(slug)}/`;
+        posts.push({
+          fileName: file.name,
+          slug,
+          postTitle,
+          postUrl,
+          body: stripFrontmatter(rawMarkdown)
+        });
+      } catch {
+        // Einzelne unlesbare Datei überspringen
+      }
+    }
+
+    this._travelPostsCache = posts;
+    return posts;
+  }
+
+  /**
+   * Finds the enclosing h1 (# ...) above a referenced image in src/travel/*.md
+   * and returns matching Travel-Blog links once when adding/selecting the photo.
+   */
+  async findTravelBlogLinksForImage(imageFileName, { forceRefresh = false } = {}) {
+    const posts = await this.getTravelPosts(forceRefresh);
+    const parsed = imageFileName.match(/^(.*?)(\.[^.]+)$/);
+    const baseId = parsed ? parsed[1] : imageFileName;
+
+    // Match full filename (e.g. 78529.jpg) or optimized/base identifier (e.g. 78529-1200w.jpeg or 78529)
+    const tokenPattern = baseId && baseId.length >= 3
+      ? new RegExp(`(?:${escapeRegExp(imageFileName)}|${escapeRegExp(baseId)}(?:-\\d+w)?\\.(?:jpe?g|png|webp|gif|avif)|\\b${escapeRegExp(baseId)}\\b)`, 'i')
+      : new RegExp(escapeRegExp(imageFileName), 'i');
+
+    const matches = [];
+
+    for (const post of posts) {
+      const lines = post.body.split(/\r?\n/);
+      let currentH1Text = '';
+      let currentH1Anchor = '';
+
+      for (const line of lines) {
+        const h1Match = line.match(/^#\s+(.+)$/);
+        if (h1Match) {
+          currentH1Text = h1Match[1].trim();
+          currentH1Anchor = slugifyHeading(currentH1Text);
+          continue;
+        }
+
+        if (tokenPattern.test(line)) {
+          const url = currentH1Anchor ? `${post.postUrl}#${currentH1Anchor}` : post.postUrl;
+          const label = currentH1Text ? `${post.postTitle} — ${currentH1Text}` : post.postTitle;
+          if (!matches.some((m) => m.url === url)) {
+            matches.push({
+              url,
+              postUrl: post.postUrl,
+              h1Text: currentH1Text,
+              h1Anchor: currentH1Anchor,
+              postTitle: post.postTitle,
+              label
+            });
+          }
+        }
+      }
+    }
+
+    return matches;
   }
 }
