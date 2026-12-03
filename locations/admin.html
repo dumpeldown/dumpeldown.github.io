@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: https://*.tile.openstreetmap.org https://tile.openstreetmap.org https://unpkg.com; connect-src 'self' https://api.github.com;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https://*.tile.openstreetmap.org https://tile.openstreetmap.org https://unpkg.com https://jessemail.de https://raw.githubusercontent.com; connect-src 'self' https://api.github.com;" />
   <title>Map Editor – GitHub Sync</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" crossorigin="" />
@@ -46,6 +46,7 @@
     button:disabled { opacity: 0.45; cursor: not-allowed; }
     button.primary { background: #0284c7; border-color: #0284c7; font-weight: 600; }
     button.danger { border-color: var(--danger); color: #fca5a5; }
+    button.active { border-color: var(--accent); color: var(--accent); }
     .badge { font-size: 0.75rem; padding: 0.2rem 0.55rem; border-radius: 999px; background: #334155; }
     .badge.dirty { background: #9a3414; color: #ffedd5; }
     .badge.synced { background: #14532d; color: #dcfce7; }
@@ -66,12 +67,15 @@
       border: 1px solid var(--border);
       border-radius: 10px;
       width: 100%;
-      max-width: 440px;
+      max-width: 480px;
+      max-height: 90dvh;
+      overflow-y: auto;
       padding: 1.25rem;
       display: flex;
       flex-direction: column;
       gap: 0.85rem;
     }
+    .modal.wide { max-width: 680px; }
     .modal h2 { font-size: 1.05rem; }
     .field { display: flex; flex-direction: column; gap: 0.3rem; }
     .field label { font-size: 0.8rem; color: var(--muted); }
@@ -81,10 +85,65 @@
       color: var(--text);
       padding: 0.5rem 0.65rem;
       border-radius: 6px;
-      font-size: 0.9rem;
+      font-size: 0.88rem;
     }
     .checkbox-row { display: flex; align-items: center; gap: 0.5rem; font-size: 0.8rem; color: var(--muted); }
     .hint { font-size: 0.75rem; color: var(--muted); line-height: 1.35; }
+    .photo-list { display: flex; flex-direction: column; gap: 0.5rem; }
+    .photo-item {
+      background: var(--input);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.5rem;
+      display: flex;
+      gap: 0.65rem;
+      align-items: center;
+    }
+    .photo-item img {
+      width: 54px;
+      height: 54px;
+      object-fit: cover;
+      border-radius: 6px;
+      flex-shrink: 0;
+    }
+    .photo-item-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.2rem; }
+    .photo-item-title { font-size: 0.82rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .photo-item-url { font-size: 0.72rem; color: var(--accent); word-break: break-all; }
+    .picker-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+      gap: 0.5rem;
+      max-height: 45dvh;
+      overflow-y: auto;
+      padding-right: 0.2rem;
+    }
+    .picker-card {
+      background: var(--input);
+      border: 2px solid var(--border);
+      border-radius: 8px;
+      padding: 0.35rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.3rem;
+      cursor: pointer;
+      text-align: left;
+    }
+    .picker-card.selected {
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.12);
+    }
+    .picker-card img {
+      width: 100%;
+      height: 76px;
+      object-fit: cover;
+      border-radius: 5px;
+    }
+    .picker-card span {
+      font-size: 0.72rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
     #toast {
       position: fixed;
       bottom: 1rem;
@@ -107,12 +166,15 @@
     <div class="row">
       <strong>Map Editor</strong>
       <span id="sync-badge" class="badge">Nicht verbunden</span>
+      <span id="media-badge" class="badge">Fotos: nicht verbunden</span>
     </div>
     <div class="row">
       <input type="file" id="gpx-file-input" accept=".gpx,application/gpx+xml" multiple hidden />
       <button type="button" id="gpx-import-btn" disabled>GPX Import</button>
+      <button type="button" id="place-photo-btn" disabled>Foto-Marker setzen</button>
       <button type="button" id="push-btn" class="primary" disabled>Push zu GitHub</button>
       <button type="button" id="reload-btn" disabled>Neu laden</button>
+      <button type="button" id="media-open-btn">Fotos verbinden</button>
       <button type="button" id="auth-open-btn">GitHub Login</button>
       <a href="./index.html" class="btn">Public Map</a>
     </div>
@@ -121,7 +183,7 @@
   <main id="map"></main>
   <div id="toast" role="status"></div>
 
-  <!-- Auth Modal -->
+  <!-- Auth Modal (GeoJSON Repo) -->
   <div id="auth-modal" class="modal-backdrop">
     <form id="auth-form" class="modal">
       <h2>GitHub Repository verbinden</h2>
@@ -149,7 +211,7 @@
       </div>
       <label class="checkbox-row">
         <input type="checkbox" id="persist-local" checked />
-        <span>Session &amp; Token längerfristig im Browser speichern (localStorage, bis zum Abmelden)</span>
+        <span>Session &amp; Token längerfristig im Browser speichern (localStorage, 90 Tage)</span>
       </label>
       <p class="hint">Ohne Haken bleibt die Session nur für den aktuellen Tab aktiv (sessionStorage).</p>
       <div class="row" style="justify-content: flex-end;">
@@ -160,13 +222,57 @@
     </form>
   </div>
 
-  <!-- Feature Metadata Modal -->
+  <!-- Media Repo Connection Modal (dumpeldown/jessemail) -->
+  <div id="media-modal" class="modal-backdrop hidden">
+    <form id="media-form" class="modal">
+      <h2>Foto-Repository verbinden (jessemail)</h2>
+      <div class="row">
+        <div class="field" style="flex:1">
+          <label for="media-owner">Owner</label>
+          <input id="media-owner" value="dumpeldown" required />
+        </div>
+        <div class="field" style="flex:1">
+          <label for="media-repo">Repository</label>
+          <input id="media-repo" value="jessemail" required />
+        </div>
+      </div>
+      <div class="row">
+        <div class="field" style="flex:1">
+          <label for="media-branch">Branch</label>
+          <input id="media-branch" value="main" required />
+        </div>
+        <div class="field" style="flex:2">
+          <label for="media-folder">Bilderordner im Repo</label>
+          <input id="media-folder" value="src/assets/img/uploads" required />
+        </div>
+      </div>
+      <div class="field">
+        <label for="media-public-base">Öffentliche Bild-Basis-URL</label>
+        <input id="media-public-base" value="https://jessemail.de/assets/img/uploads" required />
+      </div>
+      <div class="field">
+        <label for="media-token">GitHub PAT (für jessemail, Contents: Read-only)</label>
+        <input id="media-token" type="password" placeholder="github_pat_... (optional bei Public Repo)" autocomplete="off" />
+      </div>
+      <label class="checkbox-row">
+        <input type="checkbox" id="media-persist-local" checked />
+        <span>Foto-Repo-Konfiguration im Browser speichern (localStorage, 90 Tage)</span>
+      </label>
+      <div class="row" style="justify-content: flex-end;">
+        <button type="button" id="media-clear-btn" class="danger">Löschen</button>
+        <button type="button" id="media-cancel-btn">Abbrechen</button>
+        <button type="submit" class="primary">Fotos laden</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Feature Metadata & Linked Photos Modal -->
   <div id="meta-modal" class="modal-backdrop hidden">
     <form id="meta-form" class="modal">
       <h2 id="meta-modal-title">Eintrag bearbeiten</h2>
       <div class="field">
         <label for="feat-name">Bezeichnung (Ort / Straße)</label>
-        <input id="feat-name" required placeholder="z. B. Kurfürstendamm" />
+        <input id="feat-name" required placeholder="z. B. Sentul, Kuala Lumpur" />
       </div>
       <div class="row">
         <div class="field" style="flex:1">
@@ -185,6 +291,15 @@
         <label for="feat-notes">Notizen (optional)</label>
         <textarea id="feat-notes" rows="2" placeholder="Kurze Beschreibung..."></textarea>
       </div>
+
+      <div class="field">
+        <div class="row" style="justify-content: space-between;">
+          <label>Verknüpfte Fotos (<span id="feat-photo-count">0</span>)</label>
+          <button type="button" id="open-photo-picker-btn">+ Fotos aus jessemail wählen</button>
+        </div>
+        <div id="feat-photos-list" class="photo-list"></div>
+      </div>
+
       <div class="row" style="justify-content: flex-end;">
         <button type="button" id="meta-cancel-btn">Abbrechen</button>
         <button type="submit" class="primary">Übernehmen</button>
@@ -192,18 +307,52 @@
     </form>
   </div>
 
+  <!-- Photo Picker & Blog Link Modal -->
+  <div id="picker-modal" class="modal-backdrop hidden">
+    <div class="modal wide">
+      <h2>Fotos aus jessemail auswählen &amp; Travelblog-Link zuordnen</h2>
+      <input id="picker-search" placeholder="Dateiname filtern (z. B. 78529)..." />
+      <div id="picker-grid" class="picker-grid"></div>
+      <div class="field">
+        <label for="picker-blog-select">Zugehöriger Travelblog-Eintrag (automatisch per h1 oberhalb des Bildes ermittelt)</label>
+        <select id="picker-blog-select">
+          <option value="https://jessemail.de/travel">Standard: https://jessemail.de/travel</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="picker-blog-custom">Blog-URL (optional manuell anpassen)</label>
+        <input id="picker-blog-custom" placeholder="https://jessemail.de/travel/..." />
+      </div>
+      <div class="row" style="justify-content: flex-end;">
+        <button type="button" id="picker-cancel-btn">Abbrechen</button>
+        <button type="button" id="picker-apply-btn" class="primary">Auswahl übernehmen</button>
+      </div>
+    </div>
+  </div>
+
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.js" crossorigin=""></script>
   <script type="module">
-    import { GitHubGeoJsonClient, parseGpxToFeatures } from './assets/github-sync.js';
+    import { GitHubGeoJsonClient, GitHubMediaClient, parseGpxToFeatures } from './assets/github-sync.js';
 
     const STORAGE_KEY = 'gh_travel_map_cfg_v1';
+    const MEDIA_STORAGE_KEY = 'gh_travel_media_cfg_v1';
     const PERSIST_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+
     let client = null;
+    let mediaClient = null;
+    let availableImages = [];
     let currentSha = null;
     let isDirty = false;
+
     let activeEditLayer = null;
     let pendingNewLayer = null;
+    let draftPhotos = [];
+
+    let placingPhotoMode = false;
+    let pendingPhotoMarkerCoords = null;
+    let pickerTargetMode = 'edit'; // 'edit' | 'new-marker'
+    let selectedPickerImages = [];
 
     const map = L.map('map').setView([51.1657, 10.4515], 6);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -251,6 +400,20 @@
       toast._timer = setTimeout(() => { toast.style.display = 'none'; }, 6000);
     }
 
+    function updateMediaBadge() {
+      const badge = document.getElementById('media-badge');
+      const placeBtn = document.getElementById('place-photo-btn');
+      if (!mediaClient || availableImages.length === 0) {
+        badge.textContent = 'Fotos: nicht verbunden';
+        badge.className = 'badge';
+        placeBtn.disabled = true;
+        return;
+      }
+      badge.textContent = `Fotos: ${availableImages.length} (${mediaClient.repo})`;
+      badge.className = 'badge synced';
+      placeBtn.disabled = !client;
+    }
+
     function setDirty(dirty) {
       isDirty = dirty;
       const badge = document.getElementById('sync-badge');
@@ -273,7 +436,9 @@
     }
 
     function bindLayerInteractions(layer) {
-      layer.on('click', () => {
+      layer.on('click', (e) => {
+        if (placingPhotoMode) return;
+        L.DomEvent.stopPropagation(e);
         openMetaModal(layer, false);
       });
     }
@@ -292,17 +457,76 @@
       return addedLayers;
     }
 
-    function openMetaModal(layer, isNew) {
+    function renderDraftPhotosList() {
+      const list = document.getElementById('feat-photos-list');
+      const countEl = document.getElementById('feat-photo-count');
+      countEl.textContent = String(draftPhotos.length);
+      list.textContent = '';
+
+      if (draftPhotos.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'hint';
+        empty.textContent = 'Noch keine Fotos verknüpft.';
+        list.appendChild(empty);
+        return;
+      }
+
+      draftPhotos.forEach((photo, index) => {
+        const item = document.createElement('div');
+        item.className = 'photo-item';
+
+        const img = document.createElement('img');
+        img.src = photo.url;
+        img.alt = photo.name || 'Foto';
+        item.appendChild(img);
+
+        const meta = document.createElement('div');
+        meta.className = 'photo-item-meta';
+
+        const title = document.createElement('div');
+        title.className = 'photo-item-title';
+        title.textContent = photo.blogTitle ? `${photo.name} (${photo.blogTitle})` : photo.name;
+        meta.appendChild(title);
+
+        const url = document.createElement('div');
+        url.className = 'photo-item-url';
+        url.textContent = photo.blogUrl || 'https://jessemail.de/travel';
+        meta.appendChild(url);
+
+        item.appendChild(meta);
+
+        const removeBtn = document.createElement('button');
+        removeBtn.type = 'button';
+        removeBtn.className = 'danger';
+        removeBtn.textContent = 'Entfernen';
+        removeBtn.addEventListener('click', () => {
+          draftPhotos.splice(index, 1);
+          renderDraftPhotosList();
+        });
+        item.appendChild(removeBtn);
+
+        list.appendChild(item);
+      });
+    }
+
+    function openMetaModal(layer, isNew, initialPhotos = null) {
       activeEditLayer = layer;
       pendingNewLayer = isNew ? layer : null;
       const props = layer.feature?.properties || {};
       const defaultCat = layer instanceof L.Marker ? 'place' : 'street';
 
-      document.getElementById('meta-modal-title').textContent = isNew ? 'Neuen Eintrag benennen' : 'Eintrag bearbeiten';
+      draftPhotos = Array.isArray(initialPhotos)
+        ? initialPhotos.map((p) => ({ ...p }))
+        : (Array.isArray(props.photos) ? props.photos.map((p) => ({ ...p })) : []);
+
+      document.getElementById('meta-modal-title').textContent = isNew ? 'Neuen Eintrag anlegen' : 'Eintrag bearbeiten';
       document.getElementById('feat-name').value = props.name || '';
       document.getElementById('feat-category').value = props.category || defaultCat;
       document.getElementById('feat-date').value = props.visitedAt || new Date().toISOString().slice(0, 10);
       document.getElementById('feat-notes').value = props.notes || '';
+      renderDraftPhotosList();
+
+      document.getElementById('open-photo-picker-btn').disabled = !mediaClient || availableImages.length === 0;
       document.getElementById('meta-modal').classList.remove('hidden');
       document.getElementById('feat-name').focus();
     }
@@ -312,7 +536,9 @@
         drawnItems.removeLayer(pendingNewLayer);
       }
       pendingNewLayer = null;
+      pendingPhotoMarkerCoords = null;
       activeEditLayer = null;
+      draftPhotos = [];
       document.getElementById('meta-modal').classList.add('hidden');
     }
 
@@ -322,13 +548,19 @@
 
       const geoJsonFeature = activeEditLayer.toGeoJSON();
       const existingProps = activeEditLayer.feature?.properties || {};
-      geoJsonFeature.properties = {
+      const props = {
         id: existingProps.id || `feat-${crypto.randomUUID()}`,
         name: document.getElementById('feat-name').value.trim(),
         category: document.getElementById('feat-category').value,
         visitedAt: document.getElementById('feat-date').value,
         notes: document.getElementById('feat-notes').value.trim()
       };
+
+      if (draftPhotos.length > 0) {
+        props.photos = draftPhotos.map((p) => ({ ...p }));
+      }
+
+      geoJsonFeature.properties = props;
       activeEditLayer.feature = geoJsonFeature;
 
       if (pendingNewLayer) {
@@ -348,17 +580,196 @@
     map.on(L.Draw.Event.EDITED, () => setDirty(true));
     map.on(L.Draw.Event.DELETED, () => setDirty(true));
 
+    // Place photo marker mode on map click
+    const placePhotoBtn = document.getElementById('place-photo-btn');
+    placePhotoBtn.addEventListener('click', () => {
+      if (!mediaClient || availableImages.length === 0) {
+        showToast('Bitte zuerst das Foto-Repository (jessemail) verbinden.');
+        return;
+      }
+      placingPhotoMode = !placingPhotoMode;
+      placePhotoBtn.classList.toggle('active', placingPhotoMode);
+      map.getContainer().style.cursor = placingPhotoMode ? 'crosshair' : '';
+      if (placingPhotoMode) {
+        showToast('Klicke auf die Karte, um einen Foto-Marker zu platzieren.');
+      }
+    });
+
+    map.on('click', (e) => {
+      if (!placingPhotoMode) return;
+      placingPhotoMode = false;
+      placePhotoBtn.classList.remove('active');
+      map.getContainer().style.cursor = '';
+      pendingPhotoMarkerCoords = e.latlng;
+      openPhotoPicker('new-marker');
+    });
+
+    // Photo picker & automatic h1 travel blog lookup
+    async function resolveBlogMatchesForImage(image) {
+      const selectEl = document.getElementById('picker-blog-select');
+      const customEl = document.getElementById('picker-blog-custom');
+      selectEl.textContent = '';
+
+      const fallbackOpt = document.createElement('option');
+      fallbackOpt.value = 'https://jessemail.de/travel';
+      fallbackOpt.textContent = 'Standard: https://jessemail.de/travel';
+      selectEl.appendChild(fallbackOpt);
+
+      if (!mediaClient) return;
+
+      try {
+        const matches = await mediaClient.findTravelBlogLinksForImage(image.name);
+        matches.forEach((m) => {
+          const opt = document.createElement('option');
+          opt.value = m.url;
+          opt.dataset.blogTitle = m.label;
+          opt.textContent = `${m.label} (${m.url})`;
+          selectEl.appendChild(opt);
+        });
+
+        if (matches.length > 0) {
+          selectEl.value = matches[0].url;
+          customEl.value = matches[0].url;
+        } else {
+          selectEl.value = 'https://jessemail.de/travel';
+          customEl.value = 'https://jessemail.de/travel';
+        }
+      } catch {
+        customEl.value = 'https://jessemail.de/travel';
+      }
+    }
+
+    function renderPickerGrid(filterText = '') {
+      const grid = document.getElementById('picker-grid');
+      grid.textContent = '';
+      const q = filterText.trim().toLowerCase();
+
+      const filtered = availableImages.filter((img) => !q || img.name.toLowerCase().includes(q));
+      filtered.forEach((img) => {
+        const card = document.createElement('button');
+        card.type = 'button';
+        const isSelected = selectedPickerImages.some((s) => s.name === img.name);
+        card.className = `picker-card${isSelected ? ' selected' : ''}`;
+
+        const thumb = document.createElement('img');
+        thumb.src = img.publicUrl;
+        thumb.alt = img.name;
+        thumb.loading = 'lazy';
+        card.appendChild(thumb);
+
+        const label = document.createElement('span');
+        label.textContent = img.name;
+        card.appendChild(label);
+
+        card.addEventListener('click', async () => {
+          const existingIdx = selectedPickerImages.findIndex((s) => s.name === img.name);
+          if (existingIdx >= 0) {
+            selectedPickerImages.splice(existingIdx, 1);
+          } else {
+            selectedPickerImages.push({ ...img });
+          }
+          renderPickerGrid(document.getElementById('picker-search').value);
+          if (selectedPickerImages.length > 0) {
+            await resolveBlogMatchesForImage(selectedPickerImages[selectedPickerImages.length - 1]);
+          }
+        });
+
+        grid.appendChild(card);
+      });
+    }
+
+    document.getElementById('picker-blog-select').addEventListener('change', (e) => {
+      document.getElementById('picker-blog-custom').value = e.target.value;
+    });
+
+    document.getElementById('picker-search').addEventListener('input', (e) => {
+      renderPickerGrid(e.target.value);
+    });
+
+    function openPhotoPicker(mode = 'edit') {
+      pickerTargetMode = mode;
+      selectedPickerImages = [];
+      document.getElementById('picker-search').value = '';
+      document.getElementById('picker-blog-custom').value = 'https://jessemail.de/travel';
+      renderPickerGrid('');
+      document.getElementById('picker-modal').classList.remove('hidden');
+    }
+
+    document.getElementById('open-photo-picker-btn').addEventListener('click', () => {
+      openPhotoPicker('edit');
+    });
+
+    document.getElementById('picker-cancel-btn').addEventListener('click', () => {
+      pendingPhotoMarkerCoords = null;
+      document.getElementById('picker-modal').classList.add('hidden');
+    });
+
+    document.getElementById('picker-apply-btn').addEventListener('click', () => {
+      if (selectedPickerImages.length === 0) {
+        showToast('Bitte mindestens ein Foto auswählen.');
+        return;
+      }
+
+      const selectEl = document.getElementById('picker-blog-select');
+      const customUrl = document.getElementById('picker-blog-custom').value.trim() || 'https://jessemail.de/travel';
+      const selectedOpt = selectEl.options[selectEl.selectedIndex];
+      const blogTitle = selectedOpt?.dataset?.blogTitle || '';
+
+      const builtPhotos = selectedPickerImages.map((img) => ({
+        path: img.path,
+        url: img.publicUrl,
+        name: img.name,
+        blogUrl: customUrl,
+        blogTitle
+      }));
+
+      document.getElementById('picker-modal').classList.add('hidden');
+
+      if (pickerTargetMode === 'new-marker' && pendingPhotoMarkerCoords) {
+        const marker = L.marker(pendingPhotoMarkerCoords);
+        const defaultName = selectedPickerImages[0].baseId || 'Foto-Ort';
+        marker.feature = {
+          type: 'Feature',
+          geometry: {
+            type: 'Point',
+            coordinates: [
+              Math.round(pendingPhotoMarkerCoords.lng * 1e6) / 1e6,
+              Math.round(pendingPhotoMarkerCoords.lat * 1e6) / 1e6
+            ]
+          },
+          properties: {
+            id: `feat-${crypto.randomUUID()}`,
+            name: defaultName,
+            category: 'place',
+            visitedAt: new Date().toISOString().slice(0, 10),
+            notes: '',
+            photos: builtPhotos
+          }
+        };
+        pendingPhotoMarkerCoords = null;
+        openMetaModal(marker, true, builtPhotos);
+      } else {
+        draftPhotos = draftPhotos.concat(builtPhotos);
+        renderDraftPhotosList();
+      }
+    });
+
     function serializeDrawnItems() {
       const features = [];
       drawnItems.eachLayer((layer) => {
         const feat = layer.toGeoJSON();
-        feat.properties = layer.feature?.properties || {
-          id: `feat-${crypto.randomUUID()}`,
-          name: 'Unbenannt',
-          category: feat.geometry.type === 'Point' ? 'place' : 'street',
-          visitedAt: new Date().toISOString().slice(0, 10),
-          notes: ''
+        const existingProps = layer.feature?.properties || {};
+        const props = {
+          id: existingProps.id || `feat-${crypto.randomUUID()}`,
+          name: existingProps.name || 'Unbenannt',
+          category: existingProps.category || (feat.geometry.type === 'Point' ? 'place' : 'street'),
+          visitedAt: existingProps.visitedAt || new Date().toISOString().slice(0, 10),
+          notes: existingProps.notes || ''
         };
+        if (Array.isArray(existingProps.photos) && existingProps.photos.length > 0) {
+          props.photos = existingProps.photos;
+        }
+        feat.properties = props;
         features.push(feat);
       });
       return { type: 'FeatureCollection', features };
@@ -381,10 +792,24 @@
 
         document.getElementById('reload-btn').disabled = false;
         document.getElementById('gpx-import-btn').disabled = false;
+        updateMediaBadge();
         setDirty(false);
         showToast(isNewFile ? 'Neue GeoJSON-Datei wird beim ersten Push angelegt.' : `${data.features.length} Einträge geladen.`);
       } catch (err) {
         showToast(`Fehler: ${err.message}`);
+      }
+    }
+
+    async function loadMediaFromGitHub() {
+      if (!mediaClient) return;
+      try {
+        availableImages = await mediaClient.listImages();
+        updateMediaBadge();
+        showToast(`${availableImages.length} Bilder aus ${mediaClient.owner}/${mediaClient.repo} geladen.`);
+      } catch (err) {
+        availableImages = [];
+        updateMediaBadge();
+        showToast(`Foto-Repo Fehler: ${err.message}`);
       }
     }
 
@@ -445,42 +870,44 @@
       }
     });
 
-    function saveConfig(cfg, persistLocal) {
-      sessionStorage.removeItem(STORAGE_KEY);
-      localStorage.removeItem(STORAGE_KEY);
+    function saveConfigToKey(key, cfg, persistLocal) {
+      sessionStorage.removeItem(key);
+      localStorage.removeItem(key);
       const now = Date.now();
       const envelope = persistLocal
         ? { cfg, expiresAt: now + PERSIST_TTL_MS, updatedAt: now }
         : { cfg, expiresAt: null, updatedAt: now };
       const targetStorage = persistLocal ? localStorage : sessionStorage;
-      targetStorage.setItem(STORAGE_KEY, JSON.stringify(envelope));
+      targetStorage.setItem(key, JSON.stringify(envelope));
     }
 
-    function loadSavedConfig() {
-      const localRaw = localStorage.getItem(STORAGE_KEY);
+    function loadSavedConfigFromKey(key, requireToken = true) {
+      const localRaw = localStorage.getItem(key);
       if (localRaw) {
         try {
           const parsed = JSON.parse(localRaw);
           if (parsed && parsed.cfg && (!parsed.expiresAt || Date.now() < parsed.expiresAt)) {
-            return { cfg: parsed.cfg, isLocal: true, expired: false };
+            if (!requireToken || parsed.cfg.token) {
+              return { cfg: parsed.cfg, isLocal: true, expired: false };
+            }
           }
-          localStorage.removeItem(STORAGE_KEY);
+          localStorage.removeItem(key);
           return { cfg: null, isLocal: true, expired: true };
         } catch {
-          localStorage.removeItem(STORAGE_KEY);
+          localStorage.removeItem(key);
         }
       }
 
-      const sessionRaw = sessionStorage.getItem(STORAGE_KEY);
+      const sessionRaw = sessionStorage.getItem(key);
       if (sessionRaw) {
         try {
           const parsed = JSON.parse(sessionRaw);
           const cfg = parsed && parsed.cfg ? parsed.cfg : parsed;
-          if (cfg && cfg.token) {
+          if (cfg && (!requireToken || cfg.token)) {
             return { cfg, isLocal: false, expired: false };
           }
         } catch {
-          sessionStorage.removeItem(STORAGE_KEY);
+          sessionStorage.removeItem(key);
         }
       }
       return null;
@@ -496,7 +923,7 @@
         token: document.getElementById('gh-token').value.trim()
       };
       const persistLocal = document.getElementById('persist-local').checked;
-      saveConfig(cfg, persistLocal);
+      saveConfigToKey(STORAGE_KEY, cfg, persistLocal);
       client = new GitHubGeoJsonClient(cfg);
       document.getElementById('auth-modal').classList.add('hidden');
       await loadFromGitHub();
@@ -510,9 +937,44 @@
       drawnItems.clearLayers();
       document.getElementById('gpx-import-btn').disabled = true;
       document.getElementById('reload-btn').disabled = true;
+      updateMediaBadge();
       setDirty(false);
       document.getElementById('gh-token').value = '';
       showToast('Token und Session gelöscht.');
+    });
+
+    document.getElementById('media-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const mCfg = {
+        owner: document.getElementById('media-owner').value.trim() || 'dumpeldown',
+        repo: document.getElementById('media-repo').value.trim() || 'jessemail',
+        branch: document.getElementById('media-branch').value.trim() || 'main',
+        folderPath: document.getElementById('media-folder').value.trim() || 'src/assets/img/uploads',
+        publicBaseUrl: document.getElementById('media-public-base').value.trim() || 'https://jessemail.de/assets/img/uploads',
+        token: document.getElementById('media-token').value.trim()
+      };
+      const persistLocal = document.getElementById('media-persist-local').checked;
+      saveConfigToKey(MEDIA_STORAGE_KEY, mCfg, persistLocal);
+      mediaClient = new GitHubMediaClient(mCfg);
+      document.getElementById('media-modal').classList.add('hidden');
+      await loadMediaFromGitHub();
+    });
+
+    document.getElementById('media-clear-btn').addEventListener('click', () => {
+      sessionStorage.removeItem(MEDIA_STORAGE_KEY);
+      localStorage.removeItem(MEDIA_STORAGE_KEY);
+      mediaClient = null;
+      availableImages = [];
+      document.getElementById('media-token').value = '';
+      updateMediaBadge();
+      showToast('Foto-Repo-Konfiguration gelöscht.');
+    });
+
+    document.getElementById('media-open-btn').addEventListener('click', () => {
+      document.getElementById('media-modal').classList.remove('hidden');
+    });
+    document.getElementById('media-cancel-btn').addEventListener('click', () => {
+      document.getElementById('media-modal').classList.add('hidden');
     });
 
     document.getElementById('auth-open-btn').addEventListener('click', () => {
@@ -530,7 +992,20 @@
       document.getElementById('gh-repo').value = pathSeg || `${hostMatch[1]}.github.io`;
     }
 
-    const saved = loadSavedConfig();
+    const savedMedia = loadSavedConfigFromKey(MEDIA_STORAGE_KEY, false);
+    if (savedMedia && savedMedia.cfg) {
+      document.getElementById('media-owner').value = savedMedia.cfg.owner || 'dumpeldown';
+      document.getElementById('media-repo').value = savedMedia.cfg.repo || 'jessemail';
+      document.getElementById('media-branch').value = savedMedia.cfg.branch || 'main';
+      document.getElementById('media-folder').value = savedMedia.cfg.folderPath || 'src/assets/img/uploads';
+      document.getElementById('media-public-base').value = savedMedia.cfg.publicBaseUrl || 'https://jessemail.de/assets/img/uploads';
+      document.getElementById('media-token').value = savedMedia.cfg.token || '';
+      document.getElementById('media-persist-local').checked = savedMedia.isLocal;
+      mediaClient = new GitHubMediaClient(savedMedia.cfg);
+      loadMediaFromGitHub();
+    }
+
+    const saved = loadSavedConfigFromKey(STORAGE_KEY, true);
     if (saved && saved.cfg) {
       document.getElementById('gh-owner').value = saved.cfg.owner;
       document.getElementById('gh-repo').value = saved.cfg.repo;
